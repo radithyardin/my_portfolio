@@ -71,25 +71,22 @@ export default function ChatRoom() {
   const { messages, sendMessage, connected, loading, myUsername, myColor } =
     useChat();
   const [input, setInput] = useState("");
-  const [isOpen, setIsOpen] = useState(false);
   const messagesEndRef = useRef(null);
+  const messagesBoxRef = useRef(null);
   const inputRef = useRef(null);
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-60px" });
 
-  // Auto scroll to bottom
+  // Auto-scroll hanya di dalam kotak chat. scrollIntoView() dulu ikut
+  // menggulir seluruh halaman ke bawah saat pesan pertama kali dimuat.
   useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+    const box = messagesBoxRef.current;
+    if (box && messages.length > 0) {
+      box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
     }
   }, [messages]);
 
-  // Focus input when opened
-  useEffect(() => {
-    if (isOpen && inputRef.current) {
-      setTimeout(() => inputRef.current?.focus(), 300);
-    }
-  }, [isOpen]);
+  // ⚠️ FIX UTAMA: Efek focus() otomatis yang memicu jump-scroll telah dihapus sepenuhnya di sini.
 
   const handleSend = () => {
     if (!input.trim()) return;
@@ -173,7 +170,7 @@ export default function ChatRoom() {
                   color: myColor,
                 }}
               >
-                {myUsername.slice(0, 2).toUpperCase()}
+                {myUsername ? myUsername.slice(0, 2).toUpperCase() : "ME"}
               </div>
               <span
                 className="font-sans text-[0.7rem]"
@@ -189,6 +186,7 @@ export default function ChatRoom() {
 
           {/* Messages area */}
           <div
+            ref={messagesBoxRef}
             className="overflow-y-auto px-5 py-5"
             style={{
               height: 320,
@@ -286,7 +284,7 @@ export default function ChatRoom() {
                 whileTap={{ scale: 0.95 }}
                 onClick={handleSend}
                 disabled={!input.trim() || !connected}
-                className="flex-shrink-0 w-10 h-10 rounded-2xl flex items-center justify-center transition-all duration-200 cursor-none"
+                className="flex-shrink-0 w-10 h-10 rounded-2xl flex items-center justify-center transition-all duration-200"
                 style={{
                   background:
                     input.trim() && connected
@@ -294,6 +292,7 @@ export default function ChatRoom() {
                       : "rgba(245,242,237,0.05)",
                   border: "1px solid rgba(245,242,237,0.15)",
                   opacity: input.trim() && connected ? 1 : 0.4,
+                  cursor: input.trim() && connected ? "pointer" : "not-allowed", // 👈 Diganti dari 'none' ke 'pointer' demi kebaikan stabilitas browser
                 }}
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
