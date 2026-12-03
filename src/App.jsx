@@ -1,5 +1,5 @@
 import "./index.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import Cursor from "./components/Cursor";
 import VideoBackground from "./components/VideoBackground";
@@ -20,44 +20,53 @@ import ChatRoom from "./sections/ChatRoom";
 import Footer from "./sections/Footer";
 
 const VIDEO_SRC = "/bg-video.mp4";
+// Frame pertama video, tampil instan sebelum video selesai dimuat
+const VIDEO_POSTER = "/bg-poster.jpg";
 
 export default function App() {
-  // ✅ FIX 1: Deklarasi state scrollY yang hilang
-  const [scrollY, setScrollY] = useState(0);
+  const heroFixedRef = useRef(null);
+  const heroLayerRef = useRef(null);
 
-  // ✅ FIX 2: Scroll ke atas secara agresif — penting untuk Vercel/SSR
+  // Perbaikan Scroll Restoration
   useEffect(() => {
-    // Matikan restore posisi scroll bawaan browser
     if ("scrollRestoration" in window.history) {
       window.history.scrollRestoration = "manual";
     }
-
-    // Scroll langsung
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-
-    // Backup: ulangi setelah browser selesai paint pertama
-    const raf = requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    });
-
-    // Backup ke-2: ulangi lagi setelah sedikit delay (antisipasi hydration)
-    const timer = setTimeout(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    }, 50);
-
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(timer);
-    };
+    
+    // Pastikan scroll ke 0 saat refresh
+    window.scrollTo(0, 0);
   }, []);
 
-  // Scroll listener untuk hero parallax effect
+  // Efek hero saat scroll. Style diubah langsung lewat ref (bukan state),
+  // jadi React tidak me-render ulang seluruh halaman di setiap scroll,
+  // dan update dibatasi 1x per frame dengan requestAnimationFrame.
   useEffect(() => {
-    const handleScroll = () => setScrollY(window.scrollY);
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const y = window.scrollY;
+      const layer = heroLayerRef.current;
+      const fixed = heroFixedRef.current;
+      if (!layer || !fixed) return;
+      if (y > window.innerHeight * 1.5) {
+        // Hero sudah tertutup konten: sembunyikan supaya tidak ikut di-paint.
+        fixed.style.visibility = "hidden";
+        return;
+      }
+      fixed.style.visibility = "visible";
+      fixed.style.pointerEvents = y > 500 ? "none" : "auto";
+      layer.style.transform = `scale(${1 - y * 0.0001})`;
+      layer.style.opacity = String(Math.max(1 - y / 1000, 0));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   return (
@@ -67,23 +76,33 @@ export default function App() {
       <Navbar />
       <ScrollProgress />
 
-      <main style={{ background: "#0a0908", position: "relative" }}>
-
-        {/* ================= SECTION 1: HERO (STICKY) ================= */}
-        <div style={{ height: "200vh", position: "relative" }}>
+      <main style={{ background: "#0a0908", minHeight: "200vh" }}>
+        {/* 
+            SECTION 1: HERO (BACK LAYER)
+            Kita gunakan fixed agar dia tetap diam di layar saat discroll, 
+            tapi kita beri zIndex rendah agar tertutup oleh Konten Utama saat discroll ke atas.
+        */}
+        <div
+          ref={heroFixedRef}
+          style={{
+            height: "100vh",
+            width: "100%",
+            position: "fixed",
+            top: 0,
+            left: 0,
+            zIndex: 1, // Di bawah konten utama
+            overflow: "hidden",
+          }}
+        >
+          {/* blur() layar penuh di atas video dihapus: efek ini yang paling bikin lag */}
           <div
+            ref={heroLayerRef}
             style={{
-              position: "sticky",
-              top: 0,
               height: "100vh",
-              zIndex: 1,
-              overflow: "hidden",
-              transform: `scale(${1 - scrollY * 0.0001})`,
-              filter: `blur(${Math.min(scrollY * 0.01, 10)}px)`,
-              transition: "transform 0.1s ease-out",
+              willChange: "transform, opacity",
             }}
           >
-            <VideoBackground src={VIDEO_SRC} />
+            <VideoBackground src={VIDEO_SRC} poster={VIDEO_POSTER} />
             <div
               style={{
                 position: "absolute",
@@ -100,20 +119,22 @@ export default function App() {
           </div>
         </div>
 
-        {/* ================= SECTION 2: CONTENT (MENIMPA HERO) ================= */}
+        {/* 
+            SECTION 2: KONTEN UTAMA (FRONT LAYER)
+            Gunakan position: relative dan z-index lebih tinggi. 
+        */}
         <div
           style={{
             position: "relative",
-            zIndex: 10,
+            zIndex: 5, // Lebih tinggi dari Hero
+            marginTop: "100vh", // Memberi ruang agar Hero terlihat di awal
             background: "#0a0908",
-            marginTop: "-100vh",
-            boxShadow: "0 -50px 100px rgba(0,0,0,0.9)",
-            paddingTop: "20px",
+            boxShadow: "0 -20px 100px rgba(0,0,0,1)", // Efek bayangan saat menutupi Hero
           }}
         >
-          <LanyardSection />
-
-          <div style={{ background: "#0a0908" }}>
+          {/* Lanyard dan Section lainnya */}
+          <div style={{ paddingTop: "20px" }}>
+            <LanyardSection />
             <About />
             <Skills />
             <Experience />
@@ -124,7 +145,6 @@ export default function App() {
             <Footer />
           </div>
         </div>
-
       </main>
     </>
   );
